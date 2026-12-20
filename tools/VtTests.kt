@@ -76,6 +76,14 @@ fun main() {
     e = em(input = "abcdef\u001b[1;3H\u001b[2P")
     check("DCH", rowText(e, 0).trim() == "abef", rowText(e, 0))
 
+    // 10b. insert/delete lines
+    e = em(rows = 3, cols = 6, input = "a\r\nb\r\nc\u001b[2;1H\u001b[L")
+    check("IL", rowText(e, 0).trim() == "a" && rowText(e, 1).isBlank() && rowText(e, 2).trim() == "b",
+        rowText(e,0)+"|"+rowText(e,1)+"|"+rowText(e,2))
+    e = em(rows = 3, cols = 6, input = "a\r\nb\r\nc\u001b[2;1H\u001b[M")
+    check("DL", rowText(e, 0).trim() == "a" && rowText(e, 1).trim() == "c" && rowText(e, 2).isBlank(),
+        rowText(e,0)+"|"+rowText(e,1)+"|"+rowText(e,2))
+
     // 11. scroll region
     e = em(rows = 5, cols = 6, input = "a\r\nb\r\nc\r\nd\r\ne\u001b[2;4r\u001b[4;1H\nX")
     check("linefeed scrolls inside region", rowText(e, 0).trim() == "a" && rowText(e, 1).trim() == "c" && rowText(e, 2).trim() == "d" && rowText(e, 3).trim() == "X",
