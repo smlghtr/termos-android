@@ -1,4 +1,18 @@
-dist/
+# Gradle
+.gradle/
+build/
+app/build/
+app/.cxx/
+*.iml
+.kotlin/
+local.properties
+
+# test/tool scratch output
+tools/build/
+
+# local signing + build artifacts
 keystore/
 *.jks
 *.keystore
+dist/
+*.idsig
