@@ -1,0 +1,9 @@
+# TermOS default shell rc (sourced from $ENV by /system/bin/sh)
+export PS1='$ '
+alias ll='ls -la'
+alias la='ls -a'
+alias l='ls -la'
+alias ..='cd ..'
+alias home='cd $HOME'
+alias cls='clear'
+alias app='echo "app <name> or !name launches an Android app"'

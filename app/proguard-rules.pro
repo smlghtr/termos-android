@@ -1,0 +1,3 @@
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class dev.termos.app.NativePty { *; }
+-keep class dev.termos.app.TermHolder { *; }
