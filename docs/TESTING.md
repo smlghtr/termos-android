@@ -6,7 +6,7 @@ against a JVM / a stub `JNIEnv` and assert behaviour.
 ## 1. VT parser + screen model — `tools/run_vt_tests.sh`
 
 Compiles `app/src/main/java/dev/termos/app/TerminalEmulator.kt` plus
-`tools/VtTests.kt` with the Kotlin compiler from the Gradle cache and runs 37
+`tools/VtTests.kt` with the Kotlin compiler from the Gradle cache and runs 52
 checks:
 
 | Group | Checks |
@@ -22,6 +22,8 @@ checks:
 | Protocol | OSC title, DSR `\e[6n` reply |
 | Resize | keeps top-left content, updates dims |
 | Reset | `RIS` (`ESC c`) |
+| Key encoding | lowercase/uppercase, `CTRL`+key (incl. uppercase letters), `ALT`+key, arrows, `CTRL`/`ALT` arrow modifiers, `ENTER`, `BKSP`, `DEL`, action keys return null |
+| ASCII font | 15-char glyphs, initial-letter pick, fallback, bit lookup |
 
 Run it after touching `TerminalEmulator.kt`. The harness has no Android
 dependency by design — keep it that way (no `android.*` imports in the emulator).

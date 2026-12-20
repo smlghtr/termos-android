@@ -1,5 +1,7 @@
 import dev.termos.app.TerminalEmulator
 import dev.termos.app.Colors
+import dev.termos.app.Keys
+import dev.termos.app.AsciiFont
 
 var fails = 0
 fun check(name: String, cond: Boolean, detail: String = "") {
@@ -52,7 +54,7 @@ fun main() {
     e = em(input = "\u001b[38;5;196mA\u001b[38;2;1;2;3mB")
     check("256 color", e.cells.fg[0] == 1 + 196, "fg=${e.cells.fg[0]}")
     check("truecolor", e.cells.fg[1] == (0x01000000 or (1 shl 16) or (2 shl 8) or 3), "fg=${Integer.toHexString(e.cells.fg[1])}")
-    check("palette resolve", Colors.resolve(1 + 196, Colors.DEFAULT_FG) == Colors.PALETTE[196])
+    check("palette resolve", Colors.resolve(1 + 196, Colors.fg) == Colors.palette[196])
 
     // 7. scrollback
     e = em(rows = 3, cols = 10, input = "l1\r\nl2\r\nl3\r\nl4\r\nl5")
@@ -137,6 +139,26 @@ fun main() {
     check("cursor hide", !e.cursorVisible)
     e = em(input = "abc\u001bc")
     check("RIS", rowText(e, 0).isBlank() && e.cx == 0 && e.cy == 0)
+
+    // 21. key encoding (Keys)
+    check("key lowercase", Keys.sequence("q", false, false) == "q")
+    check("key uppercase", Keys.sequence("Q", false, false) == "Q")
+    check("key ctrl-c", Keys.sequence("c", true, false) == "\u0003")
+    check("key ctrl-shift-C", Keys.sequence("C", true, false) == "\u0003")
+    check("key alt-q", Keys.sequence("q", false, true) == "\u001bq")
+    check("key left", Keys.sequence("LEFT", false, false) == "\u001b[D")
+    check("key ctrl-left", Keys.sequence("LEFT", true, false) == "\u001b[1;5D")
+    check("key ctrl-alt-up", Keys.sequence("UP", true, true) == "\u001b[1;7A")
+    check("key enter", Keys.sequence("ENTER", false, false) == "\r")
+    check("key bksp", Keys.sequence("BKSP", false, false) == "\u007f")
+    check("key del", Keys.sequence("DEL", false, false) == "\u001b[3~")
+    check("key actions", Keys.sequence("MENU", false, false) == null && Keys.sequence("SHIFT", false, false) == null)
+
+    // 22. ASCII tile font
+    check("ascii glyph len", AsciiFont.glyph('A').length == 15 && AsciiFont.glyph('9').length == 15)
+    check("ascii initial", AsciiFont.initial("Spotify") == 'S' && AsciiFont.initial("  \u00a5App") == 'A')
+    check("ascii fallback", AsciiFont.glyph('%') == AsciiFont.glyph('?'))
+    check("ascii on-bits", AsciiFont.isOn(AsciiFont.glyph('I'), 1, 1) && !AsciiFont.isOn(AsciiFont.glyph('I'), 0, 1))
 
     println(if (fails == 0) "ALL PASS" else "$fails FAILURES")
 }

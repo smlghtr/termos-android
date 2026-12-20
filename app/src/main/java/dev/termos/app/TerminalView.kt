@@ -5,8 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 
 /**
  * Renders the emulator grid straight onto a Canvas.
@@ -18,6 +23,8 @@ class TerminalView(context: Context) : View(context) {
     var textSizeSp: Float = 13f
     var onResize: ((rows: Int, cols: Int) -> Unit)? = null
     var onTap: (() -> Unit)? = null
+    /** Raw text coming from the system IME (when "device keyboard" mode is on). */
+    var onText: ((String) -> Unit)? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
     private val bgPaint = Paint()
@@ -35,6 +42,52 @@ class TerminalView(context: Context) : View(context) {
     init {
         setBackgroundColor(0)
         isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    // ------------------------------------------------------------ system IME
+
+    override fun onCheckIsTextEditor(): Boolean = true
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_ACTION_NONE
+        return object : BaseInputConnection(this, false) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (!text.isNullOrEmpty()) onText?.invoke(text.toString())
+                return true
+            }
+
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                var n = beforeLength
+                while (n-- > 0) onText?.invoke("\u007f")
+                return true
+            }
+
+            override fun sendKeyEvent(event: KeyEvent?): Boolean {
+                if (event == null || event.action != KeyEvent.ACTION_DOWN) return true
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> onText?.invoke("\r")
+                    KeyEvent.KEYCODE_DEL -> onText?.invoke("\u007f")
+                    KeyEvent.KEYCODE_TAB -> onText?.invoke("\t")
+                    KeyEvent.KEYCODE_ESCAPE -> onText?.invoke("\u001b")
+                    else -> {
+                        val c = event.unicodeChar
+                        if (c >= 0x20) onText?.invoke(c.toChar().toString())
+                    }
+                }
+                return true
+            }
+
+            override fun performEditorAction(actionCode: Int): Boolean {
+                onText?.invoke("\r")
+                return true
+            }
+        }
     }
 
     fun setTextSize(sp: Float) {
@@ -76,9 +129,14 @@ class TerminalView(context: Context) : View(context) {
         invalidate()
     }
 
+    @Volatile private var redrawQueued = false
+
+    /** Called from the reader thread; coalesces bursts into one frame. */
     fun onOutput() {
         if (scrollOffset != 0) scrollOffset = 0
-        postInvalidate()
+        if (redrawQueued) return
+        redrawQueued = true
+        postInvalidateOnAnimation()
     }
 
     fun scrollByLines(delta: Int) {
@@ -90,7 +148,8 @@ class TerminalView(context: Context) : View(context) {
     // ------------------------------------------------------------------ drawing
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(Colors.DEFAULT_BG)
+        redrawQueued = false
+        canvas.drawColor(Colors.bg)
         val emu = emulator ?: return
         val c = emu.cells
         val cols = minOf(emu.cols, colsNow.coerceAtLeast(1))
@@ -115,7 +174,7 @@ class TerminalView(context: Context) : View(context) {
             val x = emu.cx * cellW
             val y = emu.cy * cellH
             rect.set(x, y, x + cellW, y + cellH)
-            bgPaint.color = (Colors.CURSOR and 0x00FFFFFF) or 0x80000000.toInt()
+            bgPaint.color = (Colors.cursor and 0x00FFFFFF) or 0x80000000.toInt()
             canvas.drawRect(rect, bgPaint)
         }
     }
@@ -134,17 +193,17 @@ class TerminalView(context: Context) : View(context) {
             val fgEnc = fgA[idx]
             val x0 = i * cellW
             if (bgEnc != 0 || inv) {
-                val bgC = if (inv) Colors.resolve(fgEnc, Colors.DEFAULT_FG)
-                else Colors.resolve(bgEnc, Colors.DEFAULT_BG)
+                val bgC = if (inv) Colors.resolve(fgEnc, Colors.fg)
+                else Colors.resolve(bgEnc, Colors.bg)
                 bgPaint.color = bgC
                 canvas.drawRect(x0, yTop, x0 + cellW, yTop + cellH, bgPaint)
             }
             if ((flv and TerminalEmulator.FL_UNDERLINE) != 0) {
-                bgPaint.color = Colors.resolve(fgEnc, Colors.DEFAULT_FG)
+                bgPaint.color = Colors.resolve(fgEnc, Colors.fg)
                 canvas.drawRect(x0, yTop + cellH - 2f, x0 + cellW, yTop + cellH, bgPaint)
             }
             if ((flv and TerminalEmulator.FL_STRIKE) != 0) {
-                bgPaint.color = Colors.resolve(fgEnc, Colors.DEFAULT_FG)
+                bgPaint.color = Colors.resolve(fgEnc, Colors.fg)
                 canvas.drawRect(x0, yTop + cellH * 0.55f, x0 + cellW, yTop + cellH * 0.55f + 2f, bgPaint)
             }
             i++
@@ -159,8 +218,8 @@ class TerminalView(context: Context) : View(context) {
             if (cpv <= 0x20 || (flv and TerminalEmulator.FL_INVISIBLE) != 0) { i++; continue }
 
             val inv = (flv and TerminalEmulator.FL_INVERSE) != 0
-            var fgC = Colors.resolve(fgA[idx], Colors.DEFAULT_FG)
-            if (inv) fgC = Colors.resolve(bgA[idx], Colors.DEFAULT_BG)
+            var fgC = Colors.resolve(fgA[idx], Colors.fg)
+            if (inv) fgC = Colors.resolve(bgA[idx], Colors.bg)
             if ((flv and TerminalEmulator.FL_DIM) != 0) {
                 fgC = (fgC and 0x00FFFFFF) or 0x99000000.toInt()
             }
@@ -174,8 +233,8 @@ class TerminalView(context: Context) : View(context) {
                 if (c2 <= 0x20 || (f2 and TerminalEmulator.FL_INVISIBLE) != 0) break
                 if (j > i) {
                     val inv2 = (f2 and TerminalEmulator.FL_INVERSE) != 0
-                    var fgc2 = Colors.resolve(fgA[k], Colors.DEFAULT_FG)
-                    if (inv2) fgc2 = Colors.resolve(bgA[k], Colors.DEFAULT_BG)
+                    var fgc2 = Colors.resolve(fgA[k], Colors.fg)
+                    if (inv2) fgc2 = Colors.resolve(bgA[k], Colors.bg)
                     if ((f2 and TerminalEmulator.FL_DIM) != 0) fgc2 = (fgc2 and 0x00FFFFFF) or 0x99000000.toInt()
                     if (fgc2 != fgC || (f2 and (TerminalEmulator.FL_BOLD or TerminalEmulator.FL_ITALIC)) != style) break
                 }
@@ -210,7 +269,6 @@ class TerminalView(context: Context) : View(context) {
                 lastY = event.y
                 dragAccum = 0f
                 dragging = false
-                parent?.requestDisallowInterceptTouchEvent(true)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {

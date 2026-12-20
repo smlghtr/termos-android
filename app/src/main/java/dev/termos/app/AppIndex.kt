@@ -15,6 +15,9 @@ object AppIndex {
 
     @Volatile private var entries: List<AppEntry> = emptyList()
     @Volatile private var scanned = false
+    /** Bumped on every rescan so the UI knows when to rebuild its app pages. */
+    @Volatile var version: Int = 0
+        private set
 
     private val icons = LruCache<String, Drawable>(120)
 
@@ -39,6 +42,7 @@ object AppIndex {
         }
         entries = out.sortedBy { it.label.lowercase() }
         scanned = true
+        version++
         return entries
     }
 

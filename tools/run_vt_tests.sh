@@ -25,5 +25,5 @@ ANN=$(find "$GRADLE_CACHE" -name "annotations-*.jar" 2>/dev/null | grep -i jetbr
 
 rm -rf build && mkdir -p build
 "$JAVA_BIN" -cp "$KC:$KS:$COR:$TROVE:$ANN" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-  ../app/src/main/java/dev/termos/app/TerminalEmulator.kt VtTests.kt -no-stdlib -cp "$KS" -d build
+  ../app/src/main/java/dev/termos/app/TerminalEmulator.kt ../app/src/main/java/dev/termos/app/Theme.kt ../app/src/main/java/dev/termos/app/Colors.kt ../app/src/main/java/dev/termos/app/Keys.kt ../app/src/main/java/dev/termos/app/AsciiFont.kt VtTests.kt -no-stdlib -cp "$KS" -d build
 "$JAVA_BIN" -cp "build:$KS" VtTestsKt

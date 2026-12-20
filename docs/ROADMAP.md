@@ -9,7 +9,14 @@ Terminal core (PTY + own VT engine + Canvas renderer), docked hacker keyboard,
 app index + drawer + `!app` launching, launcher manifest + session survival across
 recreation, `CrashGuard` safe mode, host test harnesses.
 
-## v0.2 — the shell outlives the screen
+## v0.2.0 — shipped (launcher + keyboard overhaul)
+
+Dashboard page with widgets and pinned shortcuts, multi-page ASCII app grid,
+`PagerView`, `SettingsActivity`, 8 themes, keyboard rewrite (lowercase, one-shot
+SHIFT, caps lock, weighted keys, haptics), device IME mode, menu shortcuts to
+TermOS/Home/Phone settings, coalesced terminal redraws.
+
+## v0.3 — the shell outlives the screen
 
 * Foreground service (`specialUse`) owning the PTY, with a persistent notification
   and the unavoidable "Android can still kill this" honesty.
@@ -19,7 +26,7 @@ recreation, `CrashGuard` safe mode, host test harnesses.
 * Battery-optimisation exemption prompt + `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
   flow, plus the Shizuku-based phantom-process-killer toggle for Android 12+.
 
-## v0.3 — terminal correctness
+## v0.4 — terminal correctness
 
 * Real reflow on resize/rotation (currently content is clipped top-left).
 * Mouse reporting (`?1000`/`?1006`), bracketed paste (`?2004`), focus events.
@@ -30,7 +37,7 @@ recreation, `CrashGuard` safe mode, host test harnesses.
 * Font: bundled mono-everything fallback, `MeasuredText` fast path for ligature-less
   runs, DPI-aware text scaling.
 
-## v0.4 — Linux, opt-in
+## v0.5 — Linux, opt-in
 
 * `termos distro install alpine` (`apk`), `debian` (`apt`), `arch` (`pacman`) into
   `files/usr/rootfs` via a small bundled `proot` (`-0` fake root, `--link2symlink`).
@@ -39,7 +46,7 @@ recreation, `CrashGuard` safe mode, host test harnesses.
   before any distro is pulled.
 * Optional AVF/KVM backend on Android 14+ hardware that exposes pKVM.
 
-## v0.5 — launcher polish
+## v0.6 — launcher polish
 
 * App shortcuts/long-press actions, letter dialer, hidden-app list, icon pack
   support (read `appfilter.xml`), grid app drawer alongside the terminal.

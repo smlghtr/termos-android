@@ -37,12 +37,20 @@ dependency injection, no coroutine framework, no AndroidX.
 | `app/src/main/cpp/termos_pty.c` | JNI PTY bridge: `createSubprocess`, `setWindowSize`, `readBytes`, `writeBytes`, `waitFor`, `closeFd`, `isExecutable` | 280 |
 | `app/src/main/java/dev/termos/app/NativePty.kt` | `System.loadLibrary("termos_pty")` + `external fun` declarations (all static, so the JNI names are stable) | 25 |
 | `TerminalEmulator.kt` | VT parser + screen model (`Cells`), scrollback ring, palette (`Colors`) | 700 |
-| `TerminalView.kt` | Cell metrics, background/decoration pass, glyph runs, cursor, drag-scroll | 290 |
+| `TerminalView.kt` | Cell metrics, background/decoration pass, glyph runs, cursor, drag-scroll, IME `InputConnection` | 360 |
 | `TermSession.kt` | Owns fd/pid/reader thread, env construction, dir seeding | 150 |
-| `HackKeyboardView.kt` | `Keys` sequence encoder, layout parser, Canvas keyboard + touch/long-press | 360 |
-| `AppIndex.kt` | Package scan, package-broadcast refresh, fuzzy search, icon LRU, launch | 130 |
+| `HackKeyboardView.kt` | Canvas keyboard: weighted layout, lowercase/one-shot SHIFT/caps, latches, long-press alts, haptics | 420 |
+| `Keys.kt` | Key name → byte-sequence encoder (host-testable, no Android imports) | 90 |
+| `AppIndex.kt` | Package scan, package-broadcast refresh, fuzzy search, icon LRU, launch, `version` counter | 140 |
 | `AppDrawerDialog.kt` | Search field + `ListView` app picker | 140 |
-| `MainActivity.kt` | Window/insets, chrome, input pipeline, command interception, menu, recovery UI | 430 |
+| `AsciiFont.kt` | 3×5 block font (15-char glyphs) + initial-letter pick | 60 |
+| `AppTileView.kt` | ASCII app grid: tiles, labels, tap/long-press, no bitmaps | 230 |
+| `PagerView.kt` | Framework-only horizontal pager: drag/fling/snap, `computeScroll` | 190 |
+| `HomeView.kt` | Dashboard page: widget cards (clock/battery/memory/shell), pinned tiles, action buttons | 250 |
+| `Theme.kt` / `Colors.kt` | 8 themes; active palette + chrome colours, `apply()` rebuilds 16..255 | 180 |
+| `SettingsActivity.kt` | Settings UI (radios, sliders, checkboxes, system shortcuts) | 220 |
+| `Prefs.kt` | SharedPreferences keys + helpers (theme, font, kb mode/scale, start page, widgets, pinned) | 90 |
+| `MainActivity.kt` | Pager host, chrome, insets, page/keyboard logic, input pipeline, app actions, menu, recovery UI | 640 |
 | `CrashGuard.kt` | Crash-timestamp ring in `SharedPreferences` → safe mode | 60 |
 | `TermApp.kt` | Wires the above at process start | 50 |
 
@@ -118,6 +126,16 @@ Scrolling moves rows with `System.arraycopy`; lines that leave the top go to the
 only allocation on the output path, and it only happens on scroll).
 
 Resize is intentionally simple in v0.1: content is copied top-left, no reflow.
+
+## Page host
+
+`MainActivity` owns one `PagerView` with pages: `HomeView` (0), `TerminalView`
+(1), then N `AppTileView`s (2…). Page 2+ content is rebuilt whenever
+`AppIndex.version` changes; page count = `ceil(apps / 16)`. `onPageChanged` is the
+single place that decides built-in keyboard visibility (terminal page + builtin
+mode + user toggle) and hides the IME when leaving the terminal. Settings are read
+from `Prefs` on every `onResume`; a theme change triggers `recreate()` (the PTY
+survives in `TermHolder`).
 
 ## Renderer
 

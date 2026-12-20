@@ -2,7 +2,6 @@ package dev.termos.app
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -12,64 +11,12 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 
-class KeySpec(val label: String, val alt: String?)
-
-/** Maps a key name to the byte sequence a terminal expects. */
-object Keys {
-    val ACTIONS = setOf("MENU", "APPS", "KB", "CTRL", "ALT", "SHIFT")
-
-    private val SPECIAL = mapOf(
-        "ESC" to "\u001b", "TAB" to "\t", "ENTER" to "\r", "BKSP" to "\u007f", "SPACE" to " ",
-        "DEL" to "\u001b[3~", "INS" to "\u001b[2~",
-        "UP" to "\u001b[A", "DOWN" to "\u001b[B", "RIGHT" to "\u001b[C", "LEFT" to "\u001b[D",
-        "HOME" to "\u001b[H", "END" to "\u001b[F",
-        "PGUP" to "\u001b[5~", "PGDN" to "\u001b[6~",
-        "F1" to "\u001bOP", "F2" to "\u001bOQ", "F3" to "\u001bOR", "F4" to "\u001bOS",
-        "F5" to "\u001b[15~", "F6" to "\u001b[17~", "F7" to "\u001b[18~", "F8" to "\u001b[19~",
-        "F9" to "\u001b[20~", "F10" to "\u001b[21~", "F11" to "\u001b[23~", "F12" to "\u001b[24~"
-    )
-    private val ARROWS = setOf("UP", "DOWN", "LEFT", "RIGHT", "HOME", "END")
-    private val CSI_FINAL: Map<String, Char> = mapOf(
-        "UP" to 'A', "DOWN" to 'B', "RIGHT" to 'C', "LEFT" to 'D', "HOME" to 'H', "END" to 'F'
-    )
-
-    /** Returns the bytes for a key, or null when the key is a modifier/action. */
-    fun sequence(name: String, ctrl: Boolean, alt: Boolean): String? {
-        if (name in ACTIONS) return null
-        val sp = SPECIAL[name]
-        if (sp != null) {
-            if ((ctrl || alt) && name in ARROWS) {
-                val fin = CSI_FINAL[name] ?: return sp
-                val mod = if (ctrl && alt) 7 else if (ctrl) 5 else 3
-                return "\u001b[1;$mod$fin"
-            }
-            return if (alt && name != "ESC") "\u001b$sp" else sp
-        }
-        if (name.length != 1) return null
-        val ch = name[0]
-        if (ctrl) {
-            val code = when {
-                ch.isLetter() -> ch.lowercaseChar().code and 0x1f
-                ch == ' ' || ch == '@' -> 0
-                ch == '[' -> 0x1b
-                ch == '\\' -> 0x1c
-                ch == ']' -> 0x1d
-                ch == '^' -> 0x1e
-                ch == '_' -> 0x1f
-                ch == '?' -> 0x7f
-                ch.code < 0x20 -> ch.code
-                else -> 0
-            }
-            val s = code.toChar().toString()
-            return if (alt) "\u001b$s" else s
-        }
-        return if (alt) "\u001b$name" else name
-    }
-}
+class KeySpec(val label: String, val alt: String?, val weight: Float = 1f)
 
 /**
- * Docked hacker keyboard: pure Canvas, zero IME, per-key long-press alternates,
- * single-shot CTRL/ALT latches, text layout loaded from keyboard.conf.
+ * Docked keyboard, plain Canvas. Lowercase by default, one-shot SHIFT (double-tap
+ * locks), single-shot CTRL/ALT, long-press alternates, themable, layout-file
+ * driven, weighted keys so SPACE can be wide.
  */
 class HackKeyboardView(context: Context) : View(context) {
 
@@ -79,26 +26,34 @@ class HackKeyboardView(context: Context) : View(context) {
     var rows: List<List<KeySpec>> = defaultLayout()
         set(value) { field = value; rects = null; requestLayout(); invalidate() }
 
+    /** Height multiplier (settings: 0.8 .. 1.4). */
+    var keyScale: Float = 1f
+        set(value) { field = value.coerceIn(0.7f, 1.6f); requestLayout(); invalidate() }
+
     private var ctrlLatch = false
     private var altLatch = false
-    private var shiftLock = false
+    private var shiftOnce = false
+    private var capsLock = false
+    private var lastShiftTap = 0L
 
     private var rects: Array<Array<RectF>>? = null
-    private var rowHeight = 0f
+    private var tracedWidth = -1
+    private var tracedHeight = -1
+    private var rowHeights = FloatArray(0)
 
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val keyDownPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val keyLatchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f
+        alpha = 60
+    }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.CENTER
-        color = Color.parseColor("#E6EDF3")
     }
     private val altPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.RIGHT
-        color = Color.parseColor("#8B949E")
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -112,36 +67,48 @@ class HackKeyboardView(context: Context) : View(context) {
     private val longPress = Runnable {
         if (downRow >= 0 && !moved) {
             val spec = rows[downRow][downCol]
-            if (spec.alt != null) {
+            val alt = spec.alt
+            if (alt != null) {
                 longFired = true
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                emit(KeySpec(spec.alt, null))
+                onSend?.invoke(Keys.sequence(alt, ctrlLatch, altLatch) ?: alt)
+                if (ctrlLatch || altLatch) { ctrlLatch = false; altLatch = false }
                 invalidate()
             }
         }
     }
 
-    companion object {
-        private const val BG = 0xFF0B0E14.toInt()
-        private const val KEY = 0xFF1C2128.toInt()
-        private const val KEY_DOWN = 0xFF30363D.toInt()
-        private const val KEY_LATCH = 0xFF2EA043.toInt()
+    init {
+        isClickable = true
+        setBackgroundColor(0)
+    }
 
+    companion object {
         fun defaultLayout(): List<List<KeySpec>> = listOf(
-            "ESC CTRL ALT TAB APPS MENU",
-            "Q=1 W=2 E=3 R=4 T=5 Y=6 U=7 I=8 O=9 P=0",
-            "A=~ S=! D=@ F=# G=$ H=% J=^ K=& L=* BKSP",
-            "SHIFT Z=( X=) C=- V=_ B=+ N={ M=} /=\\ ENTER",
-            "LEFT DOWN UP RIGHT HOME END PGUP PGDN DEL"
+            "ESC CTRL ALT SHIFT TAB APPS KB",
+            "q=1 w=2 e=3 r=4 t=5 y=6 u=7 i=8 o=9 p=0",
+            "a=~ s=! d=@ f=# g=\$ h=% j=^ k=& l=* BKSP=DEL",
+            "z=( x=) c=- v=_ b=+ n={ m=} ,=< .=/? ENTER",
+            "SPACE*4 LEFT=HOME DOWN=PGDN UP=PGUP RIGHT=END"
         ).map { parseRow(it) }
 
         fun parseRow(line: String): List<KeySpec> {
             val out = ArrayList<KeySpec>()
-            for (tok in line.trim().split(Regex("\\s+"))) {
-                if (tok.isEmpty() || tok.startsWith("#")) continue
+            for (raw in line.trim().split(Regex("\\s+"))) {
+                if (raw.isEmpty() || raw.startsWith("#")) continue
+                var tok = raw
+                var weight = 1f
+                val star = tok.lastIndexOf('*')
+                if (star > 0 && star < tok.length - 1) {
+                    val w = tok.substring(star + 1).toFloatOrNull()
+                    if (w != null && w > 0f) {
+                        weight = w.coerceIn(0.5f, 8f)
+                        tok = tok.substring(0, star)
+                    }
+                }
                 val eq = tok.indexOf('=')
-                if (eq > 0) out.add(KeySpec(tok.substring(0, eq), tok.substring(eq + 1)))
-                else out.add(KeySpec(tok, null))
+                if (eq > 0) out.add(KeySpec(tok.substring(0, eq), tok.substring(eq + 1), weight))
+                else out.add(KeySpec(tok, null, weight))
             }
             return out
         }
@@ -158,76 +125,134 @@ class HackKeyboardView(context: Context) : View(context) {
         }
     }
 
+    // ------------------------------------------------------------------ layout
+
+    private fun isSlimRow(r: Int): Boolean = r == 0
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val maxCols = rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
         val density = resources.displayMetrics.density
+        val maxCols = rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
         val kw = w.toFloat() / maxCols
-        rowHeight = (kw * 1.12f).coerceIn(38f * density, 54f * density)
-        val h = (rows.size * rowHeight).toInt()
-        setMeasuredDimension(w, h)
+        val mainH = (kw * 1.4f * keyScale).coerceIn(40f * density, 70f * density)
+        val slimH = mainH * 0.8f
+        rowHeights = FloatArray(rows.size) { r -> if (isSlimRow(r)) slimH else mainH }
+        setMeasuredDimension(w, rowHeights.sum().toInt())
     }
 
     private fun buildRects() {
+        if (width <= 0 || height <= 0) return
         val w = width.toFloat()
+        val gap = 3f * resources.displayMetrics.density
+        val vgap = 4f * resources.displayMetrics.density
+        tracedWidth = width
+        tracedHeight = height
+        var y = 0f
         val arr = Array(rows.size) { r ->
             val row = rows[r]
-            val kw = w / row.size.coerceAtLeast(1)
+            val total = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.001f)
+            val top = y + vgap * 0.5f
+            val bottom = y + rowHeights[r] - vgap * 0.5f
+            var x = 0f
             Array(row.size) { c ->
-                RectF(c * kw + 1.5f, r * rowHeight + 1.5f, (c + 1) * kw - 1.5f, (r + 1) * rowHeight - 1.5f)
-            }
+                val kw = w * (row[c].weight / total)
+                val left = x + gap * 0.5f
+                val right = x + kw - gap * 0.5f
+                x += kw
+                RectF(left, top, right, bottom)
+            }.also { y += rowHeights[r] }
         }
         rects = arr
     }
 
+    // ------------------------------------------------------------------ drawing
+
     override fun onDraw(canvas: Canvas) {
-        if (rects == null) buildRects()
+        canvas.drawColor(Colors.bar)
+        if (rects == null || tracedWidth != width || tracedHeight != height) buildRects()
         val rects = rects ?: return
-        val labelSize = rowHeight * 0.38f
-        labelPaint.textSize = labelSize
-        altPaint.textSize = labelSize * 0.62f
+        val density = resources.displayMetrics.density
+        val radius = 7f * density
 
         for (r in rows.indices) {
             val row = rows[r]
+            val rowH = rowHeights[r]
+            val labelSize = rowH * 0.40f
+            altPaint.textSize = labelSize * 0.52f
+
             for (c in row.indices) {
                 val spec = row[c]
-                val rect = rects[r][c]
+                val rc = rects[r][c]
                 val latched = when (spec.label) {
                     "CTRL" -> ctrlLatch
                     "ALT" -> altLatch
-                    "SHIFT" -> shiftLock
+                    "SHIFT" -> shiftOnce || capsLock
                     else -> false
                 }
                 val pressed = r == downRow && c == downCol && !moved
-                keyPaint.color = if (latched) KEY_LATCH else KEY
-                keyDownPaint.color = KEY_DOWN
-                canvas.drawRoundRect(rect, 6f, 6f, if (pressed) keyDownPaint else keyPaint)
 
-                val cx = rect.centerX()
-                val label = spec.label
-                val shown = if (label.length == 1 && shiftLock && label[0].isLetter()) label.uppercase() else label
-                val ty = rect.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
-                canvas.drawText(shown, cx, ty, labelPaint)
-                if (spec.alt != null) {
-                    canvas.drawText(spec.alt, rect.right - 5f, rect.top + altPaint.textSize + 1f, altPaint)
+                keyPaint.color = when {
+                    pressed -> Colors.keyDown
+                    latched -> Colors.keyLatch
+                    else -> Colors.keyBg
+                }
+                canvas.drawRoundRect(rc, radius, radius, keyPaint)
+                edgePaint.color = Colors.fg
+                canvas.drawRoundRect(rc, radius, radius, edgePaint)
+
+                val shown = displayLabel(spec.label)
+                labelPaint.color = if (latched) Colors.bg else Colors.fg
+                labelPaint.textSize = labelSize
+                if (shown.isNotEmpty()) {
+                    val tw = labelPaint.measureText(shown)
+                    val maxW = rc.width() - 8f * density
+                    if (tw > maxW) labelPaint.textSize = labelSize * (maxW / tw)
+                    val ty = rc.centerY() - (labelPaint.ascent() + labelPaint.descent()) / 2f
+                    canvas.drawText(shown, rc.centerX(), ty, labelPaint)
+                }
+                if (spec.alt != null && spec.label.length == 1) {
+                    altPaint.color = Colors.fg
+                    altPaint.alpha = if (latched) 200 else 100
+                    canvas.drawText(spec.alt, rc.right - 5f * density, rc.top + altPaint.textSize + 3f * density, altPaint)
                 }
             }
         }
     }
 
+    private fun displayLabel(label: String): String {
+        if (label.length == 1 && label[0].isLetter() && (capsLock || shiftOnce)) return label.uppercase()
+        if (label == "SHIFT") return if (capsLock) "\u21e7\u21e7" else "\u21e7"
+        return when (label) {
+            "BKSP" -> "\u232b"
+            "ENTER" -> "\u23ce"
+            "SPACE" -> ""
+            "LEFT" -> "\u25c0"
+            "RIGHT" -> "\u25b6"
+            "UP" -> "\u25b2"
+            "DOWN" -> "\u25bc"
+            else -> label
+        }
+    }
+
+    // -------------------------------------------------------------------- touch
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (rects == null) return false
+        if (rects == null) buildRects()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
                 longFired = false; moved = false
                 hit(event.x, event.y)
-                handler.postDelayed(longPress, 420)
+                if (downRow >= 0) {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    handler.postDelayed(longPress, 380)
+                }
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!moved && (kotlin.math.abs(event.x - downX) > 24f || kotlin.math.abs(event.y - downY) > 24f)) {
+                val slop = 26f * resources.displayMetrics.density
+                if (!moved && (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop)) {
                     moved = true
                     handler.removeCallbacks(longPress)
                     invalidate()
@@ -238,10 +263,7 @@ class HackKeyboardView(context: Context) : View(context) {
                 handler.removeCallbacks(longPress)
                 val r = downRow; val c = downCol
                 downRow = -1; downCol = -1
-                if (!moved && !longFired && r >= 0 && c >= 0) {
-                    val spec = rows[r][c]
-                    emit(spec)
-                }
+                if (!moved && !longFired && r >= 0 && c >= 0) emit(rows[r][c])
                 invalidate()
                 return true
             }
@@ -256,14 +278,13 @@ class HackKeyboardView(context: Context) : View(context) {
     }
 
     private fun hit(x: Float, y: Float) {
-        val r = (y / rowHeight).toInt()
         downRow = -1; downCol = -1
-        if (r < 0 || r >= rows.size) return
-        val row = rows[r]
-        val kw = width.toFloat() / row.size
-        val c = (x / kw).toInt()
-        if (c < 0 || c >= row.size) return
-        downRow = r; downCol = c
+        val rs = rects ?: return
+        for (r in rs.indices) {
+            for (c in rs[r].indices) {
+                if (rs[r][c].contains(x, y)) { downRow = r; downCol = c; return }
+            }
+        }
     }
 
     private fun emit(spec: KeySpec) {
@@ -271,22 +292,27 @@ class HackKeyboardView(context: Context) : View(context) {
         when (label) {
             "CTRL" -> { ctrlLatch = !ctrlLatch; invalidate(); return }
             "ALT" -> { altLatch = !altLatch; invalidate(); return }
-            "SHIFT" -> { shiftLock = !shiftLock; invalidate(); return }
-            "MENU", "APPS", "KB" -> { onAction?.invoke(label); return }
+            "SHIFT" -> {
+                val now = System.currentTimeMillis()
+                if (now - lastShiftTap < 400) { capsLock = !capsLock; shiftOnce = false }
+                else { shiftOnce = !shiftOnce; if (!shiftOnce) capsLock = false }
+                lastShiftTap = now
+                invalidate()
+                return
+            }
+            "MENU" -> { onAction?.invoke("MENU"); return }
+            "APPS" -> { onAction?.invoke("APPS"); return }
+            "KB" -> { onAction?.invoke("KB"); return }
         }
         var name = label
-        if (name.length == 1 && shiftLock && name[0].isLetter()) name = name.uppercase()
+        val isLetter = name.length == 1 && name[0].isLetter()
+        if (isLetter && (shiftOnce || capsLock)) name = name.uppercase()
         val seq = Keys.sequence(name, ctrlLatch, altLatch) ?: return
         onSend?.invoke(seq)
-        if (ctrlLatch || altLatch) {
-            ctrlLatch = false
-            altLatch = false
-            invalidate()
-        }
+        if (isLetter && shiftOnce) shiftOnce = false
+        if (ctrlLatch || altLatch) { ctrlLatch = false; altLatch = false }
+        invalidate()
     }
 
-    /** Used by hardware keyboard / activity to know about latched modifiers. */
-    fun hasCtrl() = ctrlLatch
-    fun hasAlt() = altLatch
-    fun clearLatches() { ctrlLatch = false; altLatch = false; invalidate() }
+    fun clearLatches() { ctrlLatch = false; altLatch = false; shiftOnce = false; invalidate() }
 }

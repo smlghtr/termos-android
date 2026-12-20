@@ -1,39 +1,5 @@
 package dev.termos.app
 
-/** 256-colour palette + defaults, resolved once at startup. */
-object Colors {
-    const val DEFAULT_FG = 0xFFE6EDF3.toInt()
-    const val DEFAULT_BG = 0xFF0D1117.toInt()
-    const val CURSOR = 0xFF58D68D.toInt()
-
-    val PALETTE = IntArray(256)
-
-    init {
-        val base = intArrayOf(
-            0x000000, 0xCD3131, 0x0DBC79, 0xE5E510, 0x2472C8, 0xBC3FBC, 0x11A8CD, 0xE5E5E5,
-            0x666666, 0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xFFFFFF
-        )
-        for (i in 0 until 16) PALETTE[i] = 0xFF000000.toInt() or base[i]
-
-        val levels = intArrayOf(0, 95, 135, 175, 215, 255)
-        var idx = 16
-        for (r in 0 until 6) for (g in 0 until 6) for (b in 0 until 6) {
-            PALETTE[idx++] = 0xFF000000.toInt() or (levels[r] shl 16) or (levels[g] shl 8) or levels[b]
-        }
-        for (i in 0 until 24) {
-            val v = 8 + i * 10
-            PALETTE[idx++] = 0xFF000000.toInt() or (v shl 16) or (v shl 8) or v
-        }
-    }
-
-    /** Encoded colour: 0 = default, 1..256 = palette, 0x01RRGGBB = truecolor. */
-    fun resolve(c: Int, def: Int): Int = when {
-        c == 0 -> def
-        c <= 256 -> PALETTE[c - 1]
-        else -> (0xFF000000.toInt()) or (c and 0xFFFFFF)
-    }
-}
-
 class Line(val cp: IntArray, val fg: IntArray, val bg: IntArray, val fl: ByteArray)
 
 class Cells(rows: Int, cols: Int) {

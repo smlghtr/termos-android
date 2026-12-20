@@ -21,7 +21,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 BT="${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION:-35.0.0}"
 KS="keystore/termos-release.jks"
 STOREPASS="${TERMOS_STOREPASS:-termos123}"
-VERSION="${TERMOS_VERSION:-0.1.0}"
+VERSION="${TERMOS_VERSION:-0.2.0}"
 
 mkdir -p dist
 if [ -f "$KS" ]; then
