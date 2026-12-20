@@ -11,6 +11,8 @@ native lib    ~10 KB / ABI   (arm64-v8a, armeabi-v7a, x86_64)
 minSdk 26  ·  targetSdk 35  ·  Kotlin 2.0 + C99  ·  MIT
 ```
 
+[![build](https://github.com/smlghtr/termos-android/actions/workflows/build.yml/badge.svg)](https://github.com/smlghtr/termos-android/actions/workflows/build.yml)
+
 ## Why another terminal app?
 
 * **Footprint first.** The whole app is smaller than most icon packs. Everything
